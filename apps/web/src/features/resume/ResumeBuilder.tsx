@@ -1,16 +1,27 @@
 import { useState } from 'react';
-import { sectionLabels, templateSchema, type ResumeVersion, type Section } from '@gyr/shared';
+import {
+  applicationStatusSchema,
+  densitySchema,
+  sectionLabels,
+  standardCoverLetter,
+  templateSchema,
+  type ApplicationStatus,
+  type Density,
+  type ResumeVersion,
+  type Section,
+} from '@gyr/shared';
 import { Button } from '@/components/ui/button';
 import { ResumePreview } from './ResumePreview';
 import { useWorkspace } from '@/lib/store';
-import { Download, LoaderCircle, ChevronUp, ChevronDown } from 'lucide-react';
-import { templates } from './templates';
+import { Download, FileText, LoaderCircle, ChevronUp, ChevronDown, Sparkles } from 'lucide-react';
+import { densityPresets, templates } from './templates';
 export { templates } from './templates';
 
 export function ResumeBuilder({ version }: { version: ResumeVersion }) {
   const save = useWorkspace((s) => s.saveVersion);
-  const [tab, setTab] = useState('design');
-  const [exporting, setExporting] = useState(false);
+  const [tab, setTab] = useState<'design' | 'sections' | 'cover-letter' | 'tracker'>('design');
+  const [exporting, setExporting] = useState<'pdf' | 'docx' | 'cl-pdf' | 'cl-docx' | null>(null);
+  const [showPageBreak, setShowPageBreak] = useState(true);
   const [error, setError] = useState('');
   const update = (patch: Partial<ResumeVersion>) =>
     save({ ...version, ...patch, updatedAt: new Date().toISOString() });
@@ -21,19 +32,56 @@ export function ResumeBuilder({ version }: { version: ResumeVersion }) {
     update({ sections });
   }
   async function exportPDF() {
-    setExporting(true);
+    setExporting('pdf');
     setError('');
     try {
       const { downloadResume } = await import('./ResumePDF');
       await downloadResume(version);
-    } catch (error) {
+    } catch (err) {
       setError(
-        error instanceof Error
-          ? error.message
+        err instanceof Error
+          ? err.message
           : 'The PDF could not be generated. Your resume is still saved. Please retry.',
       );
     } finally {
-      setExporting(false);
+      setExporting(null);
+    }
+  }
+  async function exportDOCX() {
+    setExporting('docx');
+    setError('');
+    try {
+      const { downloadResumeDOCX } = await import('./ResumeDOCX');
+      await downloadResumeDOCX(version);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The DOCX file could not be generated. Your resume is still saved. Please retry.',
+      );
+    } finally {
+      setExporting(null);
+    }
+  }
+  async function exportCoverLetter(kind: 'pdf' | 'docx') {
+    setExporting(kind === 'pdf' ? 'cl-pdf' : 'cl-docx');
+    setError('');
+    try {
+      if (kind === 'pdf') {
+        const { downloadCoverLetterPDF } = await import('./ResumePDF');
+        await downloadCoverLetterPDF(version);
+      } else {
+        const { downloadCoverLetterDOCX } = await import('./ResumeDOCX');
+        await downloadCoverLetterDOCX(version);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The cover letter could not be exported. Your text is still saved.',
+      );
+    } finally {
+      setExporting(null);
     }
   }
   return (
@@ -63,9 +111,13 @@ export function ResumeBuilder({ version }: { version: ResumeVersion }) {
               <option>Letter</option>
             </select>
           </label>
-          <Button onClick={exportPDF} disabled={exporting}>
-            {exporting ? <LoaderCircle className="spin" size={18} /> : <Download size={18} />}{' '}
-            {exporting ? 'Preparing PDF…' : 'Download PDF'}
+          <Button onClick={exportPDF} disabled={exporting !== null}>
+            {exporting === 'pdf' ? <LoaderCircle className="spin" size={18} /> : <Download size={18} />}{' '}
+            {exporting === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}
+          </Button>
+          <Button variant="outline" onClick={exportDOCX} disabled={exporting !== null}>
+            {exporting === 'docx' ? <LoaderCircle className="spin" size={18} /> : <FileText size={18} />}{' '}
+            {exporting === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}
           </Button>
         </div>
       </div>
@@ -84,7 +136,19 @@ export function ResumeBuilder({ version }: { version: ResumeVersion }) {
               className={tab === 'sections' ? 'active' : ''}
               onClick={() => setTab('sections')}
             >
-              Sections & order
+              Sections
+            </button>
+            <button
+              className={tab === 'cover-letter' ? 'active' : ''}
+              onClick={() => setTab('cover-letter')}
+            >
+              Cover Letter
+            </button>
+            <button
+              className={tab === 'tracker' ? 'active' : ''}
+              onClick={() => setTab('tracker')}
+            >
+              Tracker
             </button>
           </div>
           {tab === 'design' ? (
@@ -119,6 +183,29 @@ export function ResumeBuilder({ version }: { version: ResumeVersion }) {
               </p>
               <div className="form-grid">
                 <label className="field">
+                  Layout density
+                  <select
+                    value={version.density || 'standard'}
+                    onChange={(e) => update({ density: e.target.value as Density })}
+                  >
+                    {densitySchema.options.map((d) => (
+                      <option key={d} value={d}>
+                        {densityPresets[d].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="check-row" style={{ alignSelf: 'end', paddingBottom: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={showPageBreak}
+                    onChange={(e) => setShowPageBreak(e.target.checked)}
+                  />
+                  Show Page 1 guide
+                </label>
+              </div>
+              <div className="form-grid">
+                <label className="field">
                   Target role
                   <input
                     maxLength={500}
@@ -144,7 +231,7 @@ export function ResumeBuilder({ version }: { version: ResumeVersion }) {
                 every ATS.
               </p>
             </div>
-          ) : (
+          ) : tab === 'sections' ? (
             <div className="stack">
               <h2>Sections and order</h2>
               <p>Show the information relevant to this application.</p>
@@ -187,16 +274,95 @@ export function ResumeBuilder({ version }: { version: ResumeVersion }) {
                 </div>
               ))}
             </div>
+          ) : tab === 'cover-letter' ? (
+            <div className="stack">
+              <div>
+                <h2>Cover Letter Studio</h2>
+                <p>Draft a tailored cover letter offline from your profile and target role.</p>
+              </div>
+              <div className="actions">
+                <Button
+                  variant="outline"
+                  onClick={() => update({ coverLetter: standardCoverLetter(version) })}
+                >
+                  <Sparkles size={16} /> Generate offline draft
+                </Button>
+              </div>
+              <label className="field">
+                Cover letter text
+                <textarea
+                  rows={12}
+                  maxLength={12000}
+                  value={version.coverLetter || ''}
+                  placeholder="Click 'Generate offline draft' or write your cover letter here..."
+                  onChange={(e) => update({ coverLetter: e.target.value })}
+                />
+              </label>
+              <div className="actions">
+                <Button
+                  onClick={() => exportCoverLetter('pdf')}
+                  disabled={exporting !== null || !(version.coverLetter || '').trim()}
+                >
+                  <Download size={16} /> Download PDF
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => exportCoverLetter('docx')}
+                  disabled={exporting !== null || !(version.coverLetter || '').trim()}
+                >
+                  <FileText size={16} /> Download DOCX
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="stack">
+              <div>
+                <h2>Application Tracker</h2>
+                <p>Track where you applied and keep private interview notes on this device.</p>
+              </div>
+              <label className="field">
+                Status
+                <select
+                  value={version.status || 'draft'}
+                  onChange={(e) => update({ status: e.target.value as ApplicationStatus })}
+                >
+                  {applicationStatusSchema.options.map((st) => (
+                    <option key={st} value={st}>
+                      {st.charAt(0).toUpperCase() + st.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Applied date
+                <input
+                  type="date"
+                  value={version.appliedAt || ''}
+                  onChange={(e) => update({ appliedAt: e.target.value })}
+                />
+              </label>
+              <label className="field">
+                Application notes
+                <textarea
+                  rows={6}
+                  maxLength={4000}
+                  value={version.notes || ''}
+                  placeholder="Recruiter contact, salary range, interview prep notes..."
+                  onChange={(e) => update({ notes: e.target.value })}
+                />
+              </label>
+            </div>
           )}
         </aside>
         <div className="preview-stage">
           <div className="preview-label">
             <span>RESUME PREVIEW</span>
             <span>
-              {version.paper} · {templates[version.template].name}
+              {version.paper} · {templates[version.template].name} ·{' '}
+              {densityPresets[version.density || 'standard'].label}
             </span>
           </div>
-          <ResumePreview version={version} />
+          <ResumePreview version={version} showPageBreak={showPageBreak} />
           <p className="caption preview-note">
             Content preview. The downloaded PDF applies automatic page breaks; open it to review
             every page before applying.

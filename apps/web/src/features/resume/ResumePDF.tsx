@@ -2,7 +2,7 @@ import { PDFDocument, PDFString, rgb, type PDFFont, type PDFPage } from 'pdf-lib
 import fontkit from '@pdf-lib/fontkit';
 import { sectionLabels, type ResumeVersion, type Entry } from '@gyr/shared';
 import { normalizeBasePath } from '../../../base-path';
-import { PDF_MARGIN, PDF_BODY_SIZE } from './templates';
+import { densityPresets } from './templates';
 import { wrapText } from './pdf-layout';
 
 const black = rgb(0, 0, 0);
@@ -48,12 +48,13 @@ export async function resumeBlob(v: ResumeVersion): Promise<Blob> {
     buffers.map((bytes) => doc.embedFont(bytes, { subset: true })),
   );
   const supported = new Set(regular.getCharacterSet());
+  const preset = densityPresets[v.density || 'standard'];
   const dimensions: [number, number] = v.paper === 'Letter' ? [612, 792] : [595.28, 841.89];
-  const margin = PDF_MARGIN;
+  const margin = preset.margin;
   const width = dimensions[0] - margin * 2;
   const usableHeight = dimensions[1] - margin * 2;
-  const body = PDF_BODY_SIZE;
-  const leading = v.template === 'developer' ? 1.4 : 1.45;
+  const body: number = preset.bodySize;
+  const leading = v.template === 'developer' ? Math.max(1.28, preset.lineHeight - 0.05) : preset.lineHeight;
   let page!: PDFPage;
   let cursor = 0;
   const newPage = () => {
@@ -116,7 +117,7 @@ export async function resumeBlob(v: ResumeVersion): Promise<Blob> {
     cursor -= style.gap ?? 4;
   }
   function sectionHeading(title: string, reserve = body * leading * 2) {
-    const gap = v.template === 'developer' ? 11 : 15;
+    const gap = v.template === 'developer' ? Math.max(8, preset.sectionGap - 4) : preset.sectionGap;
     ensure(gap + body * leading + 11 + Math.min(reserve, usableHeight / 2));
     cursor -= gap;
     drawLine(title.toUpperCase(), { font: bold });
@@ -241,6 +242,92 @@ export async function downloadResume(version: ResumeVersion) {
   const link = document.createElement('a');
   link.href = url;
   link.download = `${version.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Resume'}.pdf`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+export async function coverLetterBlob(v: ResumeVersion): Promise<Blob> {
+  const text = (v.coverLetter || '').trim();
+  if (!text) throw new Error('Generate or write a cover letter before downloading.');
+  const prefix = v.template === 'classic' ? 'LiberationSerif' : 'LiberationSans';
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const [regularBytes, boldBytes] = await Promise.all([
+    loadFont(`${prefix}-Regular`),
+    loadFont(`${prefix}-Bold`),
+  ]);
+  const [regular, bold] = await Promise.all([
+    doc.embedFont(regularBytes, { subset: true }),
+    doc.embedFont(boldBytes, { subset: true }),
+  ]);
+  const supported = new Set(regular.getCharacterSet());
+  const preset = densityPresets[v.density || 'standard'];
+  const dimensions: [number, number] = v.paper === 'Letter' ? [612, 792] : [595.28, 841.89];
+  const margin = preset.margin;
+  const width = dimensions[0] - margin * 2;
+  const body: number = preset.bodySize;
+  const leading = preset.lineHeight;
+  let page = doc.addPage(dimensions);
+  let cursor = dimensions[1] - margin;
+
+  const clean = (input: string) => {
+    const value = [...input.replace(/\r\n?/g, '\n').replace(/\t/g, '    ')]
+      .filter((char) => char === '\n' || char.codePointAt(0)! >= 32)
+      .join('');
+    const missing = [
+      ...new Set([...value].filter((c) => c !== '\n' && !supported.has(c.codePointAt(0)!))),
+    ];
+    if (missing.length) {
+      throw new Error(
+        `The selected font does not support these characters: ${missing.slice(0, 8).join(' ')}.`,
+      );
+    }
+    return value;
+  };
+
+  const p = v.profile.personal;
+  if (p.name.trim()) {
+    page.drawText(clean(p.name.trim()), { x: margin, y: cursor - 18, font: bold, size: 18, color: black });
+    cursor -= 24;
+  }
+  const contact = [p.email, p.phone, p.location].filter(Boolean).join(' | ');
+  if (contact) {
+    page.drawText(clean(contact), { x: margin, y: cursor - 9.5, font: regular, size: 9.5, color: black });
+    cursor -= 18;
+  }
+  page.drawLine({
+    start: { x: margin, y: cursor },
+    end: { x: margin + width, y: cursor },
+    thickness: 0.75,
+    color: black,
+  });
+  cursor -= 22;
+
+  for (const line of wrapText(clean(text), width, (s) => regular.widthOfTextAtSize(s, body))) {
+    const height = body * leading;
+    if (cursor - height < margin) {
+      page = doc.addPage(dimensions);
+      cursor = dimensions[1] - margin;
+    }
+    if (line) {
+      page.drawText(line, { x: margin, y: cursor - body, font: regular, size: body, color: black });
+    }
+    cursor -= height;
+  }
+
+  doc.setTitle(`${p.name || 'Cover Letter'} — ${v.role || v.name}`);
+  const bytes = await doc.save({ useObjectStreams: false });
+  const data = new Uint8Array(bytes.length);
+  data.set(bytes);
+  return new Blob([data], { type: 'application/pdf' });
+}
+
+export async function downloadCoverLetterPDF(version: ResumeVersion) {
+  const blob = await coverLetterBlob(version);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${version.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Cover-Letter'}-Cover-Letter.pdf`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
