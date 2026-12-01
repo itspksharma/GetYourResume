@@ -53,9 +53,36 @@ const dictionary: Record<string, string[]> = {
   Sales: ['sales'],
   Marketing: ['marketing'],
   SEO: ['seo', 'search engine optimization'],
-  Accounting: ['accounting'],
-  Finance: ['finance', 'financial analysis'],
-  'Customer service': ['customer service', 'customer support'],
+  Accounting: ['accounting', 'bookkeeping', 'gaap'],
+  Finance: ['finance', 'financial analysis', 'financial modeling', 'budgeting', 'forecasting'],
+  'Customer service': ['customer service', 'customer support', 'client success'],
+  // Broader Cloud, DevOps & Data
+  GCP: ['gcp', 'google cloud', 'google cloud platform'],
+  Terraform: ['terraform', 'iac', 'infrastructure as code'],
+  Redis: ['redis'],
+  Kafka: ['kafka', 'apache kafka'],
+  Spark: ['apache spark', 'pyspark'],
+  Snowflake: ['snowflake'],
+  Airflow: ['airflow', 'apache airflow'],
+  'Deep learning': ['deep learning', 'neural networks', 'pytorch', 'tensorflow'],
+  NLP: ['nlp', 'natural language processing'],
+  LLM: ['llm', 'large language models', 'generative ai', 'rag'],
+  // Product, Design & Research
+  'Product management': ['product management', 'product roadmap', 'product strategy'],
+  'User research': ['user research', 'usability testing', 'ux research'],
+  'Design systems': ['design systems', 'component library'],
+  Jira: ['jira', 'confluence'],
+  Notion: ['notion'],
+  // Marketing, Content & Growth
+  'Content marketing': ['content marketing', 'copywriting', 'content strategy'],
+  'Social media': ['social media', 'social media marketing'],
+  'Google Analytics': ['google analytics', 'ga4'],
+  'Email marketing': ['email marketing', 'crm', 'hubspot', 'salesforce'],
+  // Operations, HR & Healthcare
+  Operations: ['operations', 'process improvement', 'supply chain', 'logistics'],
+  Recruitment: ['recruitment', 'talent acquisition', 'hr', 'human resources'],
+  Compliance: ['compliance', 'risk management', 'audit'],
+  'Public speaking': ['public speaking', 'presentation skills', 'stakeholder management'],
 };
 export function normalize(s: string): string {
   return s

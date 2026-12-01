@@ -73,6 +73,17 @@ export const profileSchema = z.object({
 });
 export type Profile = z.infer<typeof profileSchema>;
 export const templateSchema = z.enum(['classic', 'modern', 'developer']);
+export const densitySchema = z.enum(['compact', 'standard', 'comfortable']);
+export type Density = z.infer<typeof densitySchema>;
+export const applicationStatusSchema = z.enum([
+  'draft',
+  'saved',
+  'applied',
+  'interview',
+  'offer',
+  'rejected',
+]);
+export type ApplicationStatus = z.infer<typeof applicationStatusSchema>;
 export const versionSchema = z.object({
   id: z.string(),
   name: text.min(1),
@@ -80,6 +91,11 @@ export const versionSchema = z.object({
   company: text,
   template: templateSchema,
   paper: z.enum(['A4', 'Letter']),
+  density: densitySchema.optional(),
+  status: applicationStatusSchema.optional(),
+  appliedAt: z.string().max(40).optional(),
+  notes: z.string().max(4000).optional(),
+  coverLetter: z.string().max(12000).optional(),
   profile: profileSchema,
   sections: z.array(z.enum(sectionKeys)).max(sectionKeys.length),
   hidden: z.array(z.enum(sectionKeys)).max(sectionKeys.length),
@@ -94,6 +110,7 @@ export const workspaceSchema = z.object({
   theme: z.enum(['light', 'dark']),
   aiEnabled: z.boolean(),
   sample: z.boolean(),
+  lastBackupAt: z.string().max(40).optional(),
 });
 export type Workspace = z.infer<typeof workspaceSchema>;
 export function blankProfile(): Profile {
@@ -218,11 +235,65 @@ export function createVersion(p: Profile, role = '', company = ''): ResumeVersio
     company,
     template: 'classic',
     paper: 'A4',
+    density: 'standard',
+    status: 'draft',
     profile,
     sections: [...sectionKeys],
     hidden: [],
     updatedAt: new Date().toISOString(),
   };
+}
+export function standardCoverLetter(v: ResumeVersion): string {
+  const p = v.profile;
+  const role = v.role.trim() || p.personal.title.trim() || 'the open role';
+  const company = v.company.trim() || 'your team';
+  const name = p.personal.name.trim() || 'Your Name';
+  const topSkills = p.technicalSkills.slice(0, 5).join(', ');
+  const recentWork = p.experience.find((e) => e.title.trim() || e.organization.trim());
+  const recentProject = p.projects.find((e) => e.title.trim());
+
+  const lines: string[] = [
+    `Dear Hiring Manager${v.company.trim() ? ` at ${v.company.trim()}` : ''},`,
+    '',
+    `I am writing to express my interest in the ${role} position${v.company.trim() ? ` at ${company}` : ''}. ${
+      p.summary.trim() ||
+      (topSkills
+        ? `I bring hands-on experience with ${topSkills} and a strong focus on delivering reliable, high-quality work.`
+        : 'I am excited to bring my background and skills to your team.')
+    }`,
+  ];
+
+  if (recentWork) {
+    const workTitle = [recentWork.title.trim(), recentWork.organization.trim()]
+      .filter(Boolean)
+      .join(' at ');
+    lines.push(
+      '',
+      `In my role as ${workTitle}, I contributed directly to key deliverables and collaborated across teams to solve practical problems.${
+        recentWork.description.trim()
+          ? ` ${recentWork.description.trim().split('\n')[0].replace(/^\s*[•*-]\s*/, '')}`
+          : ''
+      }`,
+    );
+  } else if (recentProject) {
+    lines.push(
+      '',
+      `Through projects such as ${recentProject.title.trim()}, I have applied my skills in real-world scenarios.${
+        recentProject.description.trim()
+          ? ` ${recentProject.description.trim().split('\n')[0].replace(/^\s*[•*-]\s*/, '')}`
+          : ''
+      }`,
+    );
+  }
+
+  lines.push(
+    '',
+    `I would welcome the opportunity to discuss how my background aligns with ${company}'s goals. Thank you for your time and consideration.`,
+    '',
+    'Sincerely,',
+    name,
+  );
+  return lines.join('\n');
 }
 export function duplicateVersion(v: ResumeVersion): ResumeVersion {
   return {

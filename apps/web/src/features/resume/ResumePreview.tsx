@@ -1,6 +1,13 @@
 import { sectionLabels, type ResumeVersion, type Section } from '@gyr/shared';
-export function ResumePreview({ version }: { version: ResumeVersion }) {
+export function ResumePreview({
+  version,
+  showPageBreak = true,
+}: {
+  version: ResumeVersion;
+  showPageBreak?: boolean;
+}) {
   const p = version.profile;
+  const density = version.density || 'standard';
   function section(key: Section) {
     if (version.hidden.includes(key)) return null;
     if (key === 'summary')
@@ -57,9 +64,14 @@ export function ResumePreview({ version }: { version: ResumeVersion }) {
   return (
     <article
       id="resume-document"
-      className={`resume-paper template-${version.template} paper-${version.paper}`}
+      className={`resume-paper template-${version.template} paper-${version.paper} density-${density}`}
       aria-label="Resume preview"
     >
+      {showPageBreak && (
+        <div className="page-break-guide" aria-hidden="true">
+          <span>Page 1 limit ({version.paper})</span>
+        </div>
+      )}
       <header>
         <h1>{p.personal.name || 'Your name'}</h1>
         {p.personal.title && <p className="resume-title">{p.personal.title}</p>}

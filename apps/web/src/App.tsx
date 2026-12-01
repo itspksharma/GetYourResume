@@ -19,10 +19,28 @@ import {
   SearchCheck,
   ExternalLink,
   Check,
+  WifiOff,
+  RefreshCw,
+  HardDrive,
+  Smartphone,
 } from 'lucide-react';
-import { completeness, duplicateVersion, improvements, type ResumeVersion } from '@gyr/shared';
+import {
+  applicationStatusSchema,
+  completeness,
+  duplicateVersion,
+  improvements,
+  type ApplicationStatus,
+  type ResumeVersion,
+} from '@gyr/shared';
 import { sampleProfile } from '../../../packages/shared/src/sample';
-import { useWorkspace, download, exportWorkspace } from '@/lib/store';
+import { useWorkspace, download, exportWorkspace, needsBackupReminder } from '@/lib/store';
+import { usePWA } from '@/lib/pwa';
+import {
+  getLinkedBackupName,
+  linkBackupFile,
+  supportsFileSystemSync,
+  unlinkBackupFile,
+} from '@/lib/fileBackup';
 import { Button } from '@/components/ui/button';
 import { ImportPanel } from '@/features/profile/ImportPanel';
 import { ResumeWorkflow } from '@/features/resume/ResumeWorkflow';
@@ -42,6 +60,10 @@ export default function App() {
   const [mobile, setMobile] = useState(false);
   const [notice, setNotice] = useState('');
   const [showImport, setShowImport] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | ApplicationStatus>('all');
+  const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
+  const [linkedFileName, setLinkedFileName] = useState<string | null>(() => getLinkedBackupName());
+  const pwa = usePWA();
   const active =
     route.resume === 'new'
       ? undefined
@@ -146,10 +168,20 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          {pwa.canInstall && (
+            <Button
+              size="sm"
+              className="mb"
+              style={{ width: '100%', marginBottom: 10 }}
+              onClick={() => void pwa.installApp()}
+            >
+              <Smartphone size={16} /> Install App
+            </Button>
+          )}
           <div className="privacy-mini">
             <ShieldCheck size={20} />
             <strong>Saved on your device</strong>
-            <p>No account is required. Export a backup to keep a copy.</p>
+            <p>IndexedDB + localStorage. Export a backup to keep a copy.</p>
             <a href="#settings">Manage your data</a>
           </div>
         </div>
@@ -172,10 +204,17 @@ export default function App() {
             </div>
           </div>
           <div className="actions">
-            <span className="local-status">
-              <ShieldCheck size={16} />
-              Local workspace
-            </span>
+            {!pwa.isOnline ? (
+              <span className="local-status offline-status" title="Builder and PDF export work offline; AI is paused">
+                <WifiOff size={16} />
+                Offline mode
+              </span>
+            ) : (
+              <span className="local-status">
+                <ShieldCheck size={16} />
+                Local workspace
+              </span>
+            )}
             <Button
               size="icon"
               variant="ghost"
@@ -214,6 +253,40 @@ export default function App() {
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => go('#settings')}>
                   Recovery settings
+                </Button>
+              </div>
+            </div>
+          )}
+          {pwa.needRefresh && (
+            <div className="notice success-notice" role="status">
+              <span>A new version of GetYourResume is ready.</span>
+              <Button size="sm" onClick={() => void pwa.applyUpdate()}>
+                <RefreshCw size={15} /> Reload to update
+              </Button>
+            </div>
+          )}
+          {pwa.offlineReady && (
+            <div className="notice success-notice" role="status">
+              <span>App cached for offline use on this device.</span>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Dismiss offline ready notification"
+                onClick={pwa.dismissOfflineReady}
+              >
+                <X size={17} />
+              </Button>
+            </div>
+          )}
+          {!backupReminderDismissed && needsBackupReminder(data) && (
+            <div className="notice" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <span>Tip: You haven’t downloaded a JSON backup recently. Keep a copy on your device.</span>
+              <div className="actions">
+                <Button size="sm" variant="outline" onClick={exportWorkspace}>
+                  <Download size={15} /> Export backup
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setBackupReminderDismissed(true)}>
+                  Later
                 </Button>
               </div>
             </div>
@@ -453,27 +526,43 @@ export default function App() {
                 }
               />
               {data.versions.length ? (
-                <div className="resume-grid">
-                  {data.versions.map((v) => (
-                    <ResumeCard
-                      key={v.id}
-                      version={v}
-                      onEdit={() => go(builderLink(v.id, 'design'))}
-                      onDuplicate={() => {
-                        if (saveVersion(duplicateVersion(v)))
-                          setNotice(
-                            'Resume duplicated. Edit its name or tailor it for another application.',
-                          );
-                      }}
-                      onDelete={() => {
-                        if (
-                          window.confirm(`Delete “${v.name}”? Your master details will stay saved.`)
-                        )
-                          removeVersion(v.id);
-                      }}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="actions wrap mb" style={{ marginBottom: 16 }}>
+                    {(['all', ...applicationStatusSchema.options] as const).map((st) => (
+                      <Button
+                        key={st}
+                        size="sm"
+                        variant={statusFilter === st ? 'default' : 'outline'}
+                        onClick={() => setStatusFilter(st)}
+                      >
+                        {st === 'all' ? 'All' : st.charAt(0).toUpperCase() + st.slice(1)}
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="resume-grid">
+                    {data.versions
+                      .filter((v) => statusFilter === 'all' || (v.status || 'draft') === statusFilter)
+                      .map((v) => (
+                        <ResumeCard
+                          key={v.id}
+                          version={v}
+                          onEdit={() => go(builderLink(v.id, 'design'))}
+                          onDuplicate={() => {
+                            if (saveVersion(duplicateVersion(v)))
+                              setNotice(
+                                'Resume duplicated. Edit its name or tailor it for another application.',
+                              );
+                          }}
+                          onDelete={() => {
+                            if (
+                              window.confirm(`Delete “${v.name}”? Your master details will stay saved.`)
+                            )
+                              removeVersion(v.id);
+                          }}
+                        />
+                      ))}
+                  </div>
+                </>
               ) : (
                 <div className="card full-empty">
                   <Files size={36} />
@@ -554,24 +643,61 @@ export default function App() {
                 <div className="stack">
                   <section className="card privacy-card">
                     <ShieldCheck size={27} />
-                    <h2>Your data and privacy</h2>
+                    <h2>Your data, offline app &amp; backups</h2>
                     <p>
-                      Career details, resumes, and jobs are kept in this browser’s localStorage.
-                      There is no account or remote resume database.
+                      Career details, resumes, and jobs are saved in IndexedDB and localStorage on
+                      this device. There is no account or remote resume database.
                     </p>
                     <p>
                       Browser storage is not encrypted and can be lost if browser data is cleared.
-                      Download backups regularly.
+                      Download backups regularly or link a local backup file.
                     </p>
                     <p>
                       Only facts you review and relevant job text are sent to Cloudflare when you
-                      request AI. Human verification also contacts Cloudflare. No analytics or
-                      advertising trackers are included.
+                      request AI. Offline mode keeps the Resume Builder, Job Matcher, Cover Letter
+                      Studio, PDF, and DOCX exports fully working.
                     </p>
-                    <Button variant="outline" onClick={exportWorkspace}>
-                      <Download size={17} />
-                      Download my data
-                    </Button>
+                    <div className="actions wrap">
+                      <Button variant="outline" onClick={exportWorkspace}>
+                        <Download size={17} />
+                        Download my data
+                      </Button>
+                      {pwa.canInstall && (
+                        <Button onClick={() => void pwa.installApp()}>
+                          <Smartphone size={17} />
+                          Install Offline App
+                        </Button>
+                      )}
+                      {supportsFileSystemSync() &&
+                        (linkedFileName ? (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              unlinkBackupFile();
+                              setLinkedFileName(null);
+                            }}
+                          >
+                            <HardDrive size={17} /> Unlink {linkedFileName}
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            onClick={async () => {
+                              try {
+                                const name = await linkBackupFile(JSON.stringify(data, null, 2));
+                                if (name) {
+                                  setLinkedFileName(name);
+                                  setNotice(`Auto-sync linked to ${name}`);
+                                }
+                              } catch {
+                                setNotice('File sync was cancelled.');
+                              }
+                            }}
+                          >
+                            <HardDrive size={17} /> Link local backup file
+                          </Button>
+                        ))}
+                    </div>
                   </section>
                   <section className="card danger-zone">
                     <h2>Delete local data</h2>
@@ -651,7 +777,10 @@ function ResumeCard({
     <section className="card version-card">
       <div className="version-heading">
         <FileText size={27} />
-        <span className="badge">{v.paper}</span>
+        <div className="actions">
+          <span className="badge">{(v.status || 'draft').toUpperCase()}</span>
+          <span className="badge">{v.paper}</span>
+        </div>
       </div>
       <h2>{v.name}</h2>
       <p>{[v.role, v.company].filter(Boolean).join(' · ') || 'General professional resume'}</p>

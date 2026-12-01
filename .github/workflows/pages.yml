@@ -1,5 +1,7 @@
 name: Deploy frontend to GitHub Pages
 on:
+  push:
+    branches: [main, Resume-version-2]
   workflow_dispatch:
 permissions:
   contents: read
